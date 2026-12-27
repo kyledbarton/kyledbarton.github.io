@@ -29,7 +29,17 @@ class TweakerVsZombieApp extends StatelessWidget {
           secondary: Color(0xFFFFC14A),
         ),
       ),
-      home: const GameViewport(),
+      home: const Material(
+        color: Color(0xFF07040C),
+        child: DefaultTextStyle(
+          style: TextStyle(
+            decoration: TextDecoration.none,
+            color: Color(0xFFFFF6DC),
+            fontWeight: FontWeight.w500,
+          ),
+          child: GameViewport(),
+        ),
+      ),
     );
   }
 }
@@ -67,7 +77,7 @@ class GameViewport extends StatelessWidget {
 
 enum Phase { title, briefing, playing, confirm, result }
 
-enum Kind { zombie, tweaker }
+enum Kind { zombie, tweaker, innocent }
 
 class Actor {
   Actor({
@@ -101,6 +111,26 @@ class Actor {
   double spookT = 0;
   String bubble = '';
   double bubbleT = 0;
+}
+
+class Car {
+  Car({
+    required this.asset,
+    required this.lane,
+    required this.t,
+    required this.speed,
+    required this.aspect,
+  });
+
+  final String asset;
+  final int lane;
+  double t;
+  final double speed;
+  final double aspect;
+
+  double get y => 0.52 + t.clamp(0.0, 1.0) * 0.40;
+  double get scale => 0.28 + t.clamp(0.0, 1.0) * 0.92;
+  double get x => 0.50 + lane * (0.04 + t.clamp(0.0, 1.0) * 0.16);
 }
 
 class Dust {
@@ -146,7 +176,7 @@ class _GameRootState extends State<GameRoot>
   int score = 0;
   int combo = 0;
   int zombiesLeft = 6;
-  int tweakerHits = 0;
+  int strikes = 0;
   int shots = 0;
   int hits = 0;
   bool won = false;
@@ -159,6 +189,7 @@ class _GameRootState extends State<GameRoot>
   double toastT = 0;
 
   final actors = <Actor>[];
+  final cars = <Car>[];
   final dust = <Dust>[];
   final floaters = <Floater>[];
 
@@ -185,8 +216,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Gray-green skin, glowing eyes, slack showgirl jaw.',
           line: 'The feathers stayed. The pulse did not.',
           asset: 'assets/art/z_showgirl_gold.png',
-          x: 0.18,
-          y: 0.70,
+          x: 0.16,
+          y: 0.64,
           speed: 0.035,
           scale: 1.0,
           wide: 0.16,
@@ -198,8 +229,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Green pallor, stiff hips, cape dragging.',
           line: 'Thankyouverymuch... brains.',
           asset: 'assets/art/z_elvis.png',
-          x: 0.62,
-          y: 0.68,
+          x: 0.68,
+          y: 0.61,
           speed: -0.03,
           scale: 1.05,
           wide: 0.18,
@@ -211,8 +242,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Camera still on. Nobody is blinking.',
           line: 'Say cheese. Forever.',
           asset: 'assets/art/z_tourist.png',
-          x: 0.40,
-          y: 0.73,
+          x: 0.46,
+          y: 0.69,
           speed: 0.028,
           scale: 0.96,
           wide: 0.15,
@@ -224,8 +255,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Vacant stare, pillbox hat, arms hanging wrong.',
           line: 'Luggage... and lobes.',
           asset: 'assets/art/z_bellhop.png',
-          x: 0.82,
-          y: 0.71,
+          x: 0.88,
+          y: 0.66,
           speed: -0.026,
           scale: 0.98,
           wide: 0.14,
@@ -238,7 +269,7 @@ class _GameRootState extends State<GameRoot>
           line: 'Encore. Then lunch.',
           asset: 'assets/art/z_showgirl_purple.png',
           x: 0.30,
-          y: 0.66,
+          y: 0.58,
           speed: -0.032,
           scale: 1.02,
           wide: 0.17,
@@ -250,8 +281,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'On all fours, yellow eyes, still in showgirl red.',
           line: 'Standing is overrated.',
           asset: 'assets/art/z_crawler.png',
-          x: 0.52,
-          y: 0.78,
+          x: 0.54,
+          y: 0.84,
           speed: 0.04,
           scale: 0.9,
           wide: 0.22,
@@ -264,7 +295,7 @@ class _GameRootState extends State<GameRoot>
           line: 'This cart is a small business!',
           asset: 'assets/art/t_cart.png',
           x: 0.12,
-          y: 0.76,
+          y: 0.78,
           speed: -0.04,
           scale: 1.08,
           wide: 0.26,
@@ -276,7 +307,7 @@ class _GameRootState extends State<GameRoot>
           tell: 'Carrying a floor lamp like a royal scepter.',
           line: 'Hands off the lighting!',
           asset: 'assets/art/t_lamp.png',
-          x: 0.74,
+          x: 0.80,
           y: 0.74,
           speed: 0.033,
           scale: 1.0,
@@ -289,8 +320,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Traffic cone as a hat. Still a person.',
           line: 'I AM the detour!',
           asset: 'assets/art/t_cone.png',
-          x: 0.48,
-          y: 0.75,
+          x: 0.50,
+          y: 0.73,
           speed: -0.03,
           scale: 1.0,
           wide: 0.2,
@@ -302,8 +333,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Walking a mannequin to brunch.',
           line: 'She said yes to brunch!',
           asset: 'assets/art/t_mannequin.png',
-          x: 0.88,
-          y: 0.69,
+          x: 0.90,
+          y: 0.70,
           speed: -0.024,
           scale: 0.98,
           wide: 0.22,
@@ -315,8 +346,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Dancing at a bus stop that is not a club.',
           line: 'This is my cardio!',
           asset: 'assets/art/t_dance.png',
-          x: 0.22,
-          y: 0.64,
+          x: 0.24,
+          y: 0.56,
           speed: 0.02,
           scale: 0.94,
           wide: 0.2,
@@ -328,8 +359,8 @@ class _GameRootState extends State<GameRoot>
           tell: 'Cardboard sign, paper cup, hopeful eyebrows.',
           line: 'Spare a taco? I mean change?',
           asset: 'assets/art/t_change.png',
-          x: 0.58,
-          y: 0.72,
+          x: 0.62,
+          y: 0.77,
           speed: 0.022,
           scale: 0.97,
           wide: 0.16,
@@ -342,10 +373,114 @@ class _GameRootState extends State<GameRoot>
           line: 'He is emotional support!',
           asset: 'assets/art/t_flamingo.png',
           x: 0.36,
-          y: 0.77,
+          y: 0.82,
           speed: -0.027,
           scale: 0.95,
           wide: 0.18,
+        ),
+        Actor(
+          id: 14,
+          kind: Kind.innocent,
+          name: 'Marquee Mae',
+          tell: 'Warm skin, human eyes, gold showgirl smile.',
+          line: 'Wrong girl, sniper!',
+          asset: 'assets/art/i_showgirl_gold.png',
+          x: 0.18,
+          y: 0.71,
+          speed: 0.024,
+          scale: 1.0,
+          wide: 0.15,
+        ),
+        Actor(
+          id: 15,
+          kind: Kind.innocent,
+          name: 'Ember Elle',
+          tell: 'Healthy glow, orange feathers, fully alive.',
+          line: 'I just got off stage!',
+          asset: 'assets/art/i_showgirl_orange.png',
+          x: 0.42,
+          y: 0.62,
+          speed: -0.021,
+          scale: 0.98,
+          wide: 0.18,
+        ),
+        Actor(
+          id: 16,
+          kind: Kind.innocent,
+          name: 'Tide Tara',
+          tell: 'Human eyes, teal feathers, walking the Strip.',
+          line: 'These boots are rented!',
+          asset: 'assets/art/i_showgirl_teal.png',
+          x: 0.74,
+          y: 0.57,
+          speed: 0.023,
+          scale: 0.97,
+          wide: 0.14,
+        ),
+        Actor(
+          id: 17,
+          kind: Kind.innocent,
+          name: 'Cup Connor',
+          tell: 'Plaid shirt, fountain drink, tourist pace.',
+          line: 'I paid for the buffet!',
+          asset: 'assets/art/i_tourist_man.png',
+          x: 0.86,
+          y: 0.80,
+          speed: -0.025,
+          scale: 1.0,
+          wide: 0.14,
+        ),
+        Actor(
+          id: 18,
+          kind: Kind.innocent,
+          name: 'Boardwalk Bea',
+          tell: 'Tank top, green drink, regular Vegas night.',
+          line: 'This is my vacation!',
+          asset: 'assets/art/i_tourist_woman.png',
+          x: 0.28,
+          y: 0.76,
+          speed: 0.026,
+          scale: 0.98,
+          wide: 0.14,
+        ),
+      ]);
+    cars
+      ..clear()
+      ..addAll([
+        Car(
+          asset: 'assets/art/car_sedan.png',
+          lane: -1,
+          t: 0.18,
+          speed: 0.085,
+          aspect: 1.83,
+        ),
+        Car(
+          asset: 'assets/art/car_tesla.png',
+          lane: 1,
+          t: 0.42,
+          speed: 0.10,
+          aspect: 1.95,
+        ),
+        Car(
+          asset: 'assets/art/car_zoox.png',
+          lane: 1,
+          t: 0.78,
+          speed: 0.072,
+          aspect: 1.18,
+        ),
+        Car(
+          asset: 'assets/art/car_tesla.png',
+          lane: -1,
+          t: 0.62,
+          speed: 0.092,
+          aspect: 1.95,
+        ),
+        Car(
+          asset: 'assets/art/car_sedan.png',
+          lane: 1,
+          t: 0.08,
+          speed: 0.11,
+          aspect: 1.83,
         ),
       ]);
     for (final a in actors) {
@@ -370,7 +505,12 @@ class _GameRootState extends State<GameRoot>
     if (phase == Phase.playing || phase == Phase.confirm) {
       for (final a in actors) {
         if (a.down) continue;
-        a.phase += step * (a.kind == Kind.zombie ? 3.4 : 6.2);
+        a.phase += step *
+            (a.kind == Kind.zombie
+                ? 3.4
+                : a.kind == Kind.innocent
+                    ? 5.4
+                    : 6.2);
         final dir = a.speed >= 0 ? 1.0 : -1.0;
         if (a.spooked) {
           a.spookT -= step;
@@ -389,6 +529,10 @@ class _GameRootState extends State<GameRoot>
           a.speed = -a.speed.abs();
         }
       }
+      for (final c in cars) {
+        c.t += c.speed * step;
+        if (c.t > 1.12) c.t = -0.08;
+      }
       for (final d in dust) {
         d.t += step;
       }
@@ -403,7 +547,7 @@ class _GameRootState extends State<GameRoot>
       timeLeft -= step;
       if (zombiesLeft <= 0) {
         _end(true);
-      } else if (timeLeft <= 0 || tweakerHits >= 3) {
+      } else if (timeLeft <= 0 || strikes >= 3) {
         timeLeft = math.max(0, timeLeft);
         _end(false);
       }
@@ -430,7 +574,7 @@ class _GameRootState extends State<GameRoot>
     reserve = 12;
     score = 0;
     combo = 0;
-    tweakerHits = 0;
+    strikes = 0;
     shots = 0;
     hits = 0;
     won = false;
@@ -534,7 +678,7 @@ class _GameRootState extends State<GameRoot>
       phase = Phase.confirm;
     } else {
       combo = 0;
-      tweakerHits += 1;
+      strikes += 1;
       score = math.max(0, score - 75);
       hit.spooked = true;
       hit.spookT = 1.5;
@@ -545,8 +689,11 @@ class _GameRootState extends State<GameRoot>
       );
       confirmActor = hit;
       confirmTitle = 'WHOOPS';
+      final who = hit.kind == Kind.innocent
+          ? 'an innocent bystander'
+          : 'a tweaker';
       confirmBody =
-          '${hit.name} is a tweaker, not a zombie.\n"${hit.line}"\nStrikes: $tweakerHits / 3';
+          '${hit.name} is $who, not a zombie.\n"${hit.line}"\nStrikes: $strikes / 3';
       confirmColor = const Color(0xFFFF6B8A);
       confirmT = 0;
       phase = Phase.confirm;
@@ -649,8 +796,7 @@ class _GameRootState extends State<GameRoot>
               alignment: Alignment.center,
               filterQuality: FilterQuality.medium,
             ),
-            if (phase != Phase.title)
-              ...actors.where((a) => !a.down).map((a) => _sprite(size, a, far)),
+            if (phase != Phase.title) ..._crowd(size, far),
             ...dust.map((d) => _dust(size, d)),
             ...floaters.map((f) => _floater(size, f)),
           ],
@@ -659,10 +805,50 @@ class _GameRootState extends State<GameRoot>
     );
   }
 
+  List<Widget> _crowd(Size size, bool far) {
+    final layers = <({double y, Widget child})>[
+      for (final c in cars)
+        if (c.t > -0.02) (y: c.y, child: _car(size, c, far)),
+      for (final a in actors)
+        if (!a.down) (y: a.y, child: _sprite(size, a, far)),
+    ]..sort((a, b) => a.y.compareTo(b.y));
+    return [for (final layer in layers) layer.child];
+  }
+
+  Widget _car(Size size, Car c, bool far) {
+    final h = size.height * 0.13 * c.scale * (far ? 0.94 : 1);
+    final w = h * c.aspect;
+    Widget img = Image.asset(
+      c.asset,
+      width: w,
+      height: h,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+    );
+    if (far) {
+      img = ColorFiltered(
+        colorFilter: const ColorFilter.matrix(<double>[
+          0.55, 0.35, 0.10, 0, 8,
+          0.25, 0.55, 0.15, 0, 6,
+          0.20, 0.30, 0.40, 0, 4,
+          0, 0, 0, 1, 0,
+        ]),
+        child: img,
+      );
+    }
+    return Positioned(
+      left: c.x * size.width - w / 2,
+      top: c.y * size.height - h,
+      width: w,
+      height: h,
+      child: img,
+    );
+  }
+
   Widget _sprite(Size size, Actor a, bool far) {
     final bob = math.sin(a.phase) * size.height * 0.006;
     final sway = math.sin(a.phase * 0.6) * size.width * 0.004;
-    final h = size.height * 0.28 * a.scale * (far ? 0.92 : 1);
+    final h = size.height * 0.22 * a.scale * (far ? 0.92 : 1);
     final w = h * (a.wide / 0.16);
     Widget img = Image.asset(
       a.asset,
@@ -767,12 +953,26 @@ class _GameRootState extends State<GameRoot>
         ),
         Align(
           alignment: Alignment.bottomCenter,
-          child: Padding(
+          child: Container(
+            width: double.infinity,
+            constraints: BoxConstraints(minHeight: size.height * 0.30),
             padding: EdgeInsets.fromLTRB(
               size.width * 0.08,
-              0,
+              size.height * 0.08,
               size.width * 0.08,
-              size.height * 0.045,
+              size.height * 0.035,
+            ),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x0007040C),
+                  Color(0xE607040C),
+                  Color(0xFF07040C),
+                  Color(0xFF07040C),
+                ],
+              ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -789,9 +989,10 @@ class _GameRootState extends State<GameRoot>
                   'DRAG TO AIM   PINCH OR SCROLL TO ZOOM   TAP FIRE',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.9),
-                    fontWeight: FontWeight.w700,
-                    fontSize: size.width * 0.028,
+                    color: const Color(0xFFFFF6DC),
+                    fontWeight: FontWeight.w800,
+                    fontSize: size.width * 0.03,
+                    decoration: TextDecoration.none,
                     shadows: const [Shadow(color: Colors.black, blurRadius: 8)],
                   ),
                 ),
@@ -837,15 +1038,17 @@ class _GameRootState extends State<GameRoot>
                 Text(
                   'STRIP NIGHT SHIFT',
                   style: TextStyle(
+                    color: const Color(0xFFFFF6DC),
                     fontWeight: FontWeight.w900,
                     fontSize: size.width * 0.055,
+                    decoration: TextDecoration.none,
                   ),
                 ),
                 SizedBox(height: size.height * 0.01),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(size.width * 0.03),
                   child: Image.asset(
-                    'assets/art/scene_v3.jpg',
+                    'assets/art/scene_v10.jpg',
                     height: size.height * 0.22,
                     width: double.infinity,
                     fit: BoxFit.cover,
@@ -853,11 +1056,14 @@ class _GameRootState extends State<GameRoot>
                 ),
                 SizedBox(height: size.height * 0.012),
                 Text(
-                  'From the roof they shuffle the same. Zoom in. Shoot zombies. Spare the weirdos with shopping carts, lamps, and cones.',
+                  'From the roof they shuffle the same. Zoom in. Shoot zombies. Spare tweakers and innocent bystanders walking the Strip.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    height: 1.3,
-                    fontSize: size.width * 0.034,
+                    color: const Color(0xFFFFF6DC),
+                    height: 1.35,
+                    fontWeight: FontWeight.w700,
+                    fontSize: size.width * 0.038,
+                    decoration: TextDecoration.none,
                   ),
                 ),
                 SizedBox(height: size.height * 0.01),
@@ -905,7 +1111,7 @@ class _GameRootState extends State<GameRoot>
         Positioned(
           top: size.height * 0.065,
           left: size.width * 0.03,
-          child: _chip(size, 'STRIKES  $tweakerHits/3'),
+          child: _chip(size, 'STRIKES  $strikes/3'),
         ),
         Positioned(
           left: size.width * 0.03,
@@ -929,8 +1135,9 @@ class _GameRootState extends State<GameRoot>
                 'AMMO  $mag / ${mag + reserve}',
                 style: TextStyle(
                   fontWeight: FontWeight.w900,
-                  fontSize: size.width * 0.032,
-                  color: const Color(0xFFFFF4D6),
+                  fontSize: size.width * 0.036,
+                  color: const Color(0xFFFFF6DC),
+                  decoration: TextDecoration.none,
                   shadows: const [Shadow(color: Colors.black, blurRadius: 6)],
                 ),
               ),
@@ -957,6 +1164,7 @@ class _GameRootState extends State<GameRoot>
                         color: const Color(0xFF2A1208),
                         fontWeight: FontWeight.w900,
                         fontSize: size.width * 0.045,
+                        decoration: TextDecoration.none,
                       ),
                     ),
                   ),
@@ -1046,7 +1254,7 @@ class _GameRootState extends State<GameRoot>
   }
 
   Widget _result(Size size) {
-    final stars = won ? (tweakerHits == 0 ? 3 : tweakerHits == 1 ? 2 : 1) : 0;
+    final stars = won ? (strikes == 0 ? 3 : strikes == 1 ? 2 : 1) : 0;
     return Container(
       color: const Color(0xF207040C),
       padding: EdgeInsets.fromLTRB(
@@ -1070,7 +1278,7 @@ class _GameRootState extends State<GameRoot>
           Text(
             won
                 ? 'The Strip stays loud, neon, and only mildly haunted.'
-                : tweakerHits >= 3
+                : strikes >= 3
                     ? 'Too many locals got startled. The night manager is furious.'
                     : 'The clock ran out. Zombies still want a buffet.',
             textAlign: TextAlign.center,
@@ -1087,7 +1295,7 @@ class _GameRootState extends State<GameRoot>
           SizedBox(height: size.height * 0.02),
           _reward(size, 'SCORE', '$score'),
           _reward(size, 'ZOMBIES LEFT', '$zombiesLeft'),
-          _reward(size, 'TWEAKER STRIKES', '$tweakerHits'),
+          _reward(size, 'STRIKES', '$strikes'),
           _reward(
             size,
             'ACCURACY',
@@ -1113,7 +1321,15 @@ class _GameRootState extends State<GameRoot>
       padding: EdgeInsets.symmetric(vertical: size.height * 0.006),
       child: Row(
         children: [
-          Text(k, style: TextStyle(fontSize: size.width * 0.034, color: Colors.white70)),
+          Text(
+            k,
+            style: TextStyle(
+              fontSize: size.width * 0.036,
+              color: const Color(0xFFFFF6DC),
+              fontWeight: FontWeight.w700,
+              decoration: TextDecoration.none,
+            ),
+          ),
           const Spacer(),
           Text(v, style: TextStyle(fontWeight: FontWeight.w900, fontSize: size.width * 0.042)),
         ],
@@ -1124,19 +1340,21 @@ class _GameRootState extends State<GameRoot>
   Widget _chip(Size size, String text) {
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: size.width * 0.025,
-        vertical: size.height * 0.007,
+        horizontal: size.width * 0.03,
+        vertical: size.height * 0.009,
       ),
       decoration: BoxDecoration(
-        color: const Color(0xCC120814),
+        color: const Color(0xF20B0710),
         borderRadius: BorderRadius.circular(size.width * 0.04),
-        border: Border.all(color: const Color(0x88FFC14A), width: size.width * 0.003),
+        border: Border.all(color: const Color(0xFFFFD36A), width: size.width * 0.004),
       ),
       child: Text(
         text,
         style: TextStyle(
-          fontWeight: FontWeight.w800,
-          fontSize: size.width * 0.028,
+          color: const Color(0xFFFFF6DC),
+          fontWeight: FontWeight.w900,
+          fontSize: size.width * 0.034,
+          decoration: TextDecoration.none,
         ),
       ),
     );
@@ -1182,6 +1400,7 @@ class _GameRootState extends State<GameRoot>
             fontSize: size.width * 0.05,
             letterSpacing: size.width * 0.004,
             color: textColor,
+            decoration: TextDecoration.none,
           ),
         ),
       ),
