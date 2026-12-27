@@ -79,6 +79,104 @@ enum Phase { title, briefing, playing, confirm, result }
 
 enum Kind { zombie, tweaker, innocent }
 
+enum Walk { leftSidewalk, rightSidewalk, crosswalk }
+
+/// Image-space ground plane for the 720x1280 rooftop Strip plate.
+/// One vanishing point and one meters-to-pixels curve size every sprite.
+class Strip {
+  static const imgW = 720.0;
+  static const imgH = 1280.0;
+  static const vanishX = 404.0;
+  static const vanishY = 508.0;
+  static const doorFootY = 730.0;
+  static const doorHeightPx = 212.0;
+  static const doorMeters = 2.25;
+  /// Backdrop road is narrower than a metric door, so the shared scale
+  /// keeps cars in the painted lanes while preserving real height ratios.
+  static const worldScale = 0.44;
+  static const humanM = 1.72;
+  static const sedanM = 1.45;
+  static const taxiM = 1.45;
+  static const zooxM = 1.93;
+  static const busM = 3.30;
+  static const yFar = 592.0;
+  static const yNear = 1048.0;
+  static const crosswalkY = 908.0;
+
+  static double ppm(double footY) {
+    final depth = (footY - vanishY).clamp(16.0, 920.0);
+    return (doorHeightPx / doorMeters) * worldScale * depth / (doorFootY - vanishY);
+  }
+
+  static double heightPx(double footY, double meters) => ppm(footY) * meters;
+
+  static double _lerp(double y, List<double> ys, List<double> xs) {
+    if (y <= ys.first) return xs.first;
+    if (y >= ys.last) return xs.last;
+    for (var i = 0; i < ys.length - 1; i++) {
+      if (y >= ys[i] && y <= ys[i + 1]) {
+        final t = (y - ys[i]) / (ys[i + 1] - ys[i]);
+        return xs[i] + (xs[i + 1] - xs[i]) * t;
+      }
+    }
+    return xs.last;
+  }
+
+  static const _ys = <double>[580, 640, 700, 760, 820, 880, 940, 1000, 1060];
+
+  static double leftCurb(double y) =>
+      _lerp(y, _ys, const [268, 246, 214, 178, 146, 112, 78, 48, 28]);
+
+  static double rightCurb(double y) =>
+      _lerp(y, _ys, const [512, 538, 568, 600, 632, 662, 688, 706, 716]);
+
+  static double sidewalkX(Walk walk, double y) {
+    if (walk == Walk.leftSidewalk) {
+      final curb = leftCurb(y);
+      return (curb * 0.42).clamp(34.0, 128.0);
+    }
+    final curb = rightCurb(y);
+    final inset = math.min(26.0, math.max(14.0, (imgW - curb) * 0.45));
+    return curb + inset;
+  }
+
+  static double laneX(int lane, double y) {
+    final left = leftCurb(y);
+    final right = rightCurb(y);
+    final mid = (left + right) / 2;
+    if (lane == 0) return mid;
+    return lane < 0 ? left + (mid - left) * 0.58 : mid + (right - mid) * 0.42;
+  }
+
+  static double depthY(double t) => yFar + t.clamp(0.0, 1.0) * (yNear - yFar);
+}
+
+/// Cover-fits the Strip plate and keeps the pink SHOWGIRLS sign on screen.
+class SceneFit {
+  SceneFit(this.size) {
+    scale = math.max(size.width / Strip.imgW, size.height / Strip.imgH);
+    final dw = Strip.imgW * scale;
+    final dh = Strip.imgH * scale;
+    if (dw > size.width + 0.5) {
+      const signLeft = 22.0;
+      final margin = size.width * 0.012;
+      ox = (margin - signLeft * scale).clamp(size.width - dw, 0.0);
+    } else {
+      ox = (size.width - dw) / 2;
+    }
+    oy = (size.height - dh) / 2;
+  }
+
+  final Size size;
+  late final double scale;
+  late final double ox;
+  late final double oy;
+
+  Offset map(double ix, double iy) => Offset(ox + ix * scale, oy + iy * scale);
+
+  double px(double imagePx) => imagePx * scale;
+}
+
 class Actor {
   Actor({
     required this.id,
@@ -87,11 +185,12 @@ class Actor {
     required this.tell,
     required this.line,
     required this.asset,
-    required this.x,
-    required this.y,
+    required this.walk,
+    required this.footX,
+    required this.footY,
     required this.speed,
-    required this.scale,
-    required this.wide,
+    required this.heightM,
+    required this.aspect,
   });
 
   final int id;
@@ -100,37 +199,44 @@ class Actor {
   final String tell;
   final String line;
   final String asset;
-  double x;
-  double y;
+  final Walk walk;
+  double footX;
+  double footY;
   double speed;
-  final double scale;
-  final double wide;
+  final double heightM;
+  final double aspect;
   double phase = 0;
   bool down = false;
   bool spooked = false;
   double spookT = 0;
   String bubble = '';
   double bubbleT = 0;
+
+  double get x => footX;
+  double get y => footY;
 }
 
 class Car {
   Car({
     required this.asset,
     required this.lane,
-    required this.t,
+    required this.depth,
     required this.speed,
     required this.aspect,
+    required this.heightM,
   });
 
   final String asset;
   final int lane;
-  double t;
+  double depth;
   final double speed;
   final double aspect;
+  final double heightM;
 
-  double get y => 0.52 + t.clamp(0.0, 1.0) * 0.40;
-  double get scale => 0.28 + t.clamp(0.0, 1.0) * 0.92;
-  double get x => 0.50 + lane * (0.04 + t.clamp(0.0, 1.0) * 0.16);
+  double get footY => Strip.depthY(depth);
+  double get footX => Strip.laneX(lane, footY);
+  double get y => footY;
+  double get x => footX;
 }
 
 class Dust {
@@ -205,282 +311,333 @@ class _GameRootState extends State<GameRoot>
     super.dispose();
   }
 
+  Actor _walker({
+    required int id,
+    required Kind kind,
+    required String name,
+    required String tell,
+    required String line,
+    required String asset,
+    required Walk walk,
+    required double footY,
+    required double speed,
+    required double heightM,
+    required double aspect,
+    double? footX,
+  }) {
+    final x = footX ??
+        (walk == Walk.crosswalk
+            ? Strip.leftCurb(footY) + 40
+            : Strip.sidewalkX(walk, footY));
+    return Actor(
+      id: id,
+      kind: kind,
+      name: name,
+      tell: tell,
+      line: line,
+      asset: asset,
+      walk: walk,
+      footX: x,
+      footY: walk == Walk.crosswalk ? Strip.crosswalkY : footY,
+      speed: speed,
+      heightM: heightM,
+      aspect: aspect,
+    );
+  }
+
   void _spawn() {
     actors
       ..clear()
       ..addAll([
-        Actor(
+        _walker(
           id: 1,
           kind: Kind.zombie,
           name: 'Goldie Graves',
           tell: 'Gray-green skin, glowing eyes, slack showgirl jaw.',
           line: 'The feathers stayed. The pulse did not.',
           asset: 'assets/art/z_showgirl_gold.png',
-          x: 0.16,
-          y: 0.64,
-          speed: 0.035,
-          scale: 1.0,
-          wide: 0.16,
+          walk: Walk.leftSidewalk,
+          footY: 668,
+          speed: 22,
+          heightM: 1.78,
+          aspect: 0.36,
         ),
-        Actor(
+        _walker(
           id: 2,
           kind: Kind.zombie,
           name: 'Elvis Undead',
           tell: 'Green pallor, stiff hips, cape dragging.',
           line: 'Thankyouverymuch... brains.',
           asset: 'assets/art/z_elvis.png',
-          x: 0.68,
-          y: 0.61,
-          speed: -0.03,
-          scale: 1.05,
-          wide: 0.18,
+          walk: Walk.rightSidewalk,
+          footY: 704,
+          speed: -18,
+          heightM: 1.80,
+          aspect: 0.53,
         ),
-        Actor(
+        _walker(
           id: 3,
           kind: Kind.zombie,
           name: 'Shutterbug Shambler',
           tell: 'Camera still on. Nobody is blinking.',
           line: 'Say cheese. Forever.',
           asset: 'assets/art/z_tourist.png',
-          x: 0.46,
-          y: 0.69,
-          speed: 0.028,
-          scale: 0.96,
-          wide: 0.15,
+          walk: Walk.crosswalk,
+          footY: Strip.crosswalkY,
+          footX: 250,
+          speed: 26,
+          heightM: 1.74,
+          aspect: 0.42,
         ),
-        Actor(
+        _walker(
           id: 4,
           kind: Kind.zombie,
           name: 'Bellhop Bitey',
           tell: 'Vacant stare, pillbox hat, arms hanging wrong.',
           line: 'Luggage... and lobes.',
           asset: 'assets/art/z_bellhop.png',
-          x: 0.88,
-          y: 0.66,
-          speed: -0.026,
-          scale: 0.98,
-          wide: 0.14,
+          walk: Walk.rightSidewalk,
+          footY: 792,
+          speed: -16,
+          heightM: 1.70,
+          aspect: 0.36,
         ),
-        Actor(
+        _walker(
           id: 5,
           kind: Kind.zombie,
           name: 'Velvet Vera',
           tell: 'Purple feathers, glowing eyes, no small talk.',
           line: 'Encore. Then lunch.',
           asset: 'assets/art/z_showgirl_purple.png',
-          x: 0.30,
-          y: 0.58,
-          speed: -0.032,
-          scale: 1.02,
-          wide: 0.17,
+          walk: Walk.leftSidewalk,
+          footY: 624,
+          speed: -20,
+          heightM: 1.76,
+          aspect: 0.48,
         ),
-        Actor(
+        _walker(
           id: 6,
           kind: Kind.zombie,
           name: 'Crawl-een',
           tell: 'On all fours, yellow eyes, still in showgirl red.',
           line: 'Standing is overrated.',
           asset: 'assets/art/z_crawler.png',
-          x: 0.54,
-          y: 0.84,
-          speed: 0.04,
-          scale: 0.9,
-          wide: 0.22,
+          walk: Walk.crosswalk,
+          footY: Strip.crosswalkY,
+          footX: 470,
+          speed: -24,
+          heightM: 0.92,
+          aspect: 1.02,
         ),
-        Actor(
+        _walker(
           id: 7,
           kind: Kind.tweaker,
           name: 'Cart Carl',
           tell: 'Human eyes, yelling at a shopping cart of junk.',
           line: 'This cart is a small business!',
           asset: 'assets/art/t_cart.png',
-          x: 0.12,
-          y: 0.78,
-          speed: -0.04,
-          scale: 1.08,
-          wide: 0.26,
+          walk: Walk.leftSidewalk,
+          footY: 846,
+          speed: -18,
+          heightM: 1.72,
+          aspect: 0.67,
         ),
-        Actor(
+        _walker(
           id: 8,
           kind: Kind.tweaker,
           name: 'Lamp Larry',
           tell: 'Carrying a floor lamp like a royal scepter.',
           line: 'Hands off the lighting!',
           asset: 'assets/art/t_lamp.png',
-          x: 0.80,
-          y: 0.74,
-          speed: 0.033,
-          scale: 1.0,
-          wide: 0.16,
+          walk: Walk.rightSidewalk,
+          footY: 648,
+          speed: 17,
+          heightM: 1.74,
+          aspect: 0.37,
         ),
-        Actor(
+        _walker(
           id: 9,
           kind: Kind.tweaker,
           name: 'Conehead Cody',
           tell: 'Traffic cone as a hat. Still a person.',
           line: 'I AM the detour!',
           asset: 'assets/art/t_cone.png',
-          x: 0.50,
-          y: 0.73,
-          speed: -0.03,
-          scale: 1.0,
-          wide: 0.2,
+          walk: Walk.crosswalk,
+          footY: Strip.crosswalkY,
+          footX: 360,
+          speed: -22,
+          heightM: 1.70,
+          aspect: 0.62,
         ),
-        Actor(
+        _walker(
           id: 10,
           kind: Kind.tweaker,
           name: 'Manny and Date',
           tell: 'Walking a mannequin to brunch.',
           line: 'She said yes to brunch!',
           asset: 'assets/art/t_mannequin.png',
-          x: 0.90,
-          y: 0.70,
-          speed: -0.024,
-          scale: 0.98,
-          wide: 0.22,
+          walk: Walk.rightSidewalk,
+          footY: 756,
+          speed: 15,
+          heightM: 1.70,
+          aspect: 0.59,
         ),
-        Actor(
+        _walker(
           id: 11,
           kind: Kind.tweaker,
           name: 'Bus-Stop Boogie',
           tell: 'Dancing at a bus stop that is not a club.',
           line: 'This is my cardio!',
           asset: 'assets/art/t_dance.png',
-          x: 0.24,
-          y: 0.56,
-          speed: 0.02,
-          scale: 0.94,
-          wide: 0.2,
+          walk: Walk.leftSidewalk,
+          footY: 742,
+          speed: 14,
+          heightM: 1.68,
+          aspect: 0.70,
         ),
-        Actor(
+        _walker(
           id: 12,
           kind: Kind.tweaker,
           name: 'Change Chuck',
           tell: 'Cardboard sign, paper cup, hopeful eyebrows.',
           line: 'Spare a taco? I mean change?',
           asset: 'assets/art/t_change.png',
-          x: 0.62,
-          y: 0.77,
-          speed: 0.022,
-          scale: 0.97,
-          wide: 0.16,
+          walk: Walk.rightSidewalk,
+          footY: 828,
+          speed: -14,
+          heightM: 1.66,
+          aspect: 0.53,
         ),
-        Actor(
+        _walker(
           id: 13,
           kind: Kind.tweaker,
           name: 'Flamingo Fran',
           tell: 'Inflatable flamingo, proud, fully alive.',
           line: 'He is emotional support!',
           asset: 'assets/art/t_flamingo.png',
-          x: 0.36,
-          y: 0.82,
-          speed: -0.027,
-          scale: 0.95,
-          wide: 0.18,
+          walk: Walk.leftSidewalk,
+          footY: 910,
+          speed: 16,
+          heightM: 1.72,
+          aspect: 0.48,
         ),
-        Actor(
+        _walker(
           id: 14,
           kind: Kind.innocent,
           name: 'Marquee Mae',
           tell: 'Warm skin, human eyes, gold showgirl smile.',
           line: 'Wrong girl, sniper!',
           asset: 'assets/art/i_showgirl_gold.png',
-          x: 0.18,
-          y: 0.71,
-          speed: 0.024,
-          scale: 1.0,
-          wide: 0.15,
+          walk: Walk.leftSidewalk,
+          footY: 790,
+          speed: 19,
+          heightM: 1.76,
+          aspect: 0.42,
         ),
-        Actor(
+        _walker(
           id: 15,
           kind: Kind.innocent,
           name: 'Ember Elle',
           tell: 'Healthy glow, orange feathers, fully alive.',
           line: 'I just got off stage!',
           asset: 'assets/art/i_showgirl_orange.png',
-          x: 0.42,
-          y: 0.62,
-          speed: -0.021,
-          scale: 0.98,
-          wide: 0.18,
+          walk: Walk.crosswalk,
+          footY: Strip.crosswalkY,
+          footX: 560,
+          speed: 20,
+          heightM: 1.74,
+          aspect: 0.52,
         ),
-        Actor(
+        _walker(
           id: 16,
           kind: Kind.innocent,
           name: 'Tide Tara',
           tell: 'Human eyes, teal feathers, walking the Strip.',
           line: 'These boots are rented!',
           asset: 'assets/art/i_showgirl_teal.png',
-          x: 0.74,
-          y: 0.57,
-          speed: 0.023,
-          scale: 0.97,
-          wide: 0.14,
+          walk: Walk.rightSidewalk,
+          footY: 612,
+          speed: 16,
+          heightM: 1.70,
+          aspect: 0.29,
         ),
-        Actor(
+        _walker(
           id: 17,
           kind: Kind.innocent,
           name: 'Cup Connor',
           tell: 'Plaid shirt, fountain drink, tourist pace.',
           line: 'I paid for the buffet!',
           asset: 'assets/art/i_tourist_man.png',
-          x: 0.86,
-          y: 0.80,
-          speed: -0.025,
-          scale: 1.0,
-          wide: 0.14,
+          walk: Walk.rightSidewalk,
+          footY: 836,
+          speed: -17,
+          heightM: 1.78,
+          aspect: 0.35,
         ),
-        Actor(
+        _walker(
           id: 18,
           kind: Kind.innocent,
           name: 'Boardwalk Bea',
           tell: 'Tank top, green drink, regular Vegas night.',
           line: 'This is my vacation!',
           asset: 'assets/art/i_tourist_woman.png',
-          x: 0.28,
-          y: 0.76,
-          speed: 0.026,
-          scale: 0.98,
-          wide: 0.14,
+          walk: Walk.leftSidewalk,
+          footY: 700,
+          speed: -15,
+          heightM: 1.66,
+          aspect: 0.36,
         ),
       ]);
     cars
       ..clear()
       ..addAll([
         Car(
-          asset: 'assets/art/car_sedan.png',
-          lane: -1,
-          t: 0.18,
-          speed: 0.085,
-          aspect: 1.83,
+          asset: 'assets/art/car_party_bus.png',
+          lane: 0,
+          depth: 0.24,
+          speed: 0.032,
+          aspect: 2.13,
+          heightM: Strip.busM,
         ),
         Car(
-          asset: 'assets/art/car_tesla.png',
+          asset: 'assets/art/car_taxi.png',
           lane: 1,
-          t: 0.42,
-          speed: 0.10,
-          aspect: 1.95,
+          depth: 0.52,
+          speed: -0.040,
+          aspect: 1.78,
+          heightM: Strip.taxiM,
+        ),
+        Car(
+          asset: 'assets/art/car_taxi_b.png',
+          lane: -1,
+          depth: 0.44,
+          speed: 0.036,
+          aspect: 1.92,
+          heightM: Strip.taxiM,
         ),
         Car(
           asset: 'assets/art/car_zoox.png',
           lane: 1,
-          t: 0.78,
-          speed: 0.072,
+          depth: 0.12,
+          speed: -0.048,
           aspect: 1.18,
+          heightM: Strip.zooxM,
         ),
         Car(
           asset: 'assets/art/car_tesla.png',
           lane: -1,
-          t: 0.62,
-          speed: 0.092,
-          aspect: 1.95,
+          depth: 0.08,
+          speed: 0.058,
+          aspect: 1.98,
+          heightM: Strip.sedanM,
         ),
         Car(
           asset: 'assets/art/car_sedan.png',
           lane: 1,
-          t: 0.08,
-          speed: 0.11,
-          aspect: 1.83,
+          depth: 0.62,
+          speed: -0.052,
+          aspect: 1.85,
+          heightM: Strip.sedanM,
         ),
       ]);
     for (final a in actors) {
@@ -511,27 +668,43 @@ class _GameRootState extends State<GameRoot>
                 : a.kind == Kind.innocent
                     ? 5.4
                     : 6.2);
+        final pace = a.spooked ? a.speed.abs() * 2.4 : a.speed.abs();
         final dir = a.speed >= 0 ? 1.0 : -1.0;
         if (a.spooked) {
           a.spookT -= step;
-          a.x += dir * 0.18 * step;
           if (a.spookT <= 0) a.spooked = false;
+        }
+        if (a.walk == Walk.crosswalk) {
+          a.footX += dir * pace * step;
+          final left = Strip.leftCurb(a.footY) + 18;
+          final right = Strip.rightCurb(a.footY) - 18;
+          if (a.footX < left) {
+            a.footX = left;
+            a.speed = a.speed.abs();
+          }
+          if (a.footX > right) {
+            a.footX = right;
+            a.speed = -a.speed.abs();
+          }
         } else {
-          a.x += a.speed * step;
+          a.footY += dir * pace * step;
+          if (a.footY < 608) {
+            a.footY = 608;
+            a.speed = a.speed.abs();
+          }
+          final farLimit = a.walk == Walk.rightSidewalk ? 848.0 : 968.0;
+          if (a.footY > farLimit) {
+            a.footY = farLimit;
+            a.speed = -a.speed.abs();
+          }
+          a.footX = Strip.sidewalkX(a.walk, a.footY);
         }
         if (a.bubbleT > 0) a.bubbleT -= step;
-        if (a.x < 0.06) {
-          a.x = 0.06;
-          a.speed = a.speed.abs();
-        }
-        if (a.x > 0.94) {
-          a.x = 0.94;
-          a.speed = -a.speed.abs();
-        }
       }
       for (final c in cars) {
-        c.t += c.speed * step;
-        if (c.t > 1.12) c.t = -0.08;
+        c.depth += c.speed * step;
+        if (c.speed >= 0 && c.depth > 1.10) c.depth = -0.08;
+        if (c.speed < 0 && c.depth < -0.10) c.depth = 1.08;
       }
       for (final d in dust) {
         d.t += step;
@@ -633,18 +806,22 @@ class _GameRootState extends State<GameRoot>
     muzzle = 1;
     HapticFeedback.mediumImpact();
 
+    final fit = SceneFit(size);
     final aim = _aimLocal(size);
     Actor? hit;
-    var best = 999.0;
+    var best = 9999.0;
     for (final a in actors) {
       if (a.down) continue;
-      final bob = math.sin(a.phase) * 0.006;
-      final ax = a.x * size.width;
-      final ay = (a.y + bob) * size.height;
-      final hw = a.wide * a.scale * size.width * 0.5;
-      final hh = 0.16 * a.scale * size.height;
+      final bob = math.sin(a.phase) * fit.px(4);
+      final foot = fit.map(a.footX, a.footY);
+      final h = fit.px(Strip.heightPx(a.footY, a.heightM * 1.08));
+      final w = h * a.aspect;
+      final ax = foot.dx;
+      final ay = foot.dy + bob;
+      final hw = w * 0.48;
+      final hh = h * 0.52;
       final dx = (aim.dx - ax).abs();
-      final dy = (aim.dy - (ay - hh * 0.45)).abs();
+      final dy = (aim.dy - (ay - h * 0.48)).abs();
       if (dx < hw && dy < hh) {
         final d = dx + dy;
         if (d < best) {
@@ -656,7 +833,7 @@ class _GameRootState extends State<GameRoot>
 
     if (hit == null) {
       combo = 0;
-      floaters.add(Floater(0.5, 0.48, 'MISS', const Color(0xFFD0D0D0)));
+      floaters.add(Floater(Strip.imgW / 2, 560, 'MISS', const Color(0xFFD0D0D0)));
       return;
     }
 
@@ -667,8 +844,10 @@ class _GameRootState extends State<GameRoot>
       combo += 1;
       final pts = 100 + combo * 15 + (zoom * 8).round();
       score += pts;
-      dust.add(Dust(hit.x, hit.y));
-      floaters.add(Floater(hit.x, hit.y - 0.12, '+$pts', const Color(0xFFFFC14A)));
+      dust.add(Dust(hit.footX, hit.footY));
+      floaters.add(
+        Floater(hit.footX, hit.footY - 80, '+$pts', const Color(0xFFFFC14A)),
+      );
       confirmActor = hit;
       confirmTitle = 'ZOMBIE DOWN';
       confirmBody =
@@ -685,7 +864,12 @@ class _GameRootState extends State<GameRoot>
       hit.bubble = hit.line;
       hit.bubbleT = 2.1;
       floaters.add(
-        Floater(hit.x, hit.y - 0.12, '-75  NOT A ZOMBIE', const Color(0xFFFF6B8A)),
+        Floater(
+          hit.footX,
+          hit.footY - 80,
+          '-75  NOT A ZOMBIE',
+          const Color(0xFFFF6B8A),
+        ),
       );
       confirmActor = hit;
       confirmTitle = 'WHOOPS';
@@ -779,6 +963,10 @@ class _GameRootState extends State<GameRoot>
 
   Widget _scene(Size size) {
     final far = zoom < 2.05;
+    final fit = SceneFit(size);
+    final plate = phase == Phase.title
+        ? 'assets/art/scene_v10.jpg'
+        : 'assets/art/bg_strip.jpg';
     return ClipRect(
       child: Transform(
         alignment: Alignment.center,
@@ -788,36 +976,49 @@ class _GameRootState extends State<GameRoot>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(
-              phase == Phase.title
-                  ? 'assets/art/scene_v10.jpg'
-                  : 'assets/art/bg_strip.jpg',
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-              filterQuality: FilterQuality.medium,
-            ),
-            if (phase != Phase.title) ..._crowd(size, far),
-            ...dust.map((d) => _dust(size, d)),
-            ...floaters.map((f) => _floater(size, f)),
+            const ColoredBox(color: Color(0xFF07040C)),
+            if (phase == Phase.title)
+              Image.asset(
+                plate,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                filterQuality: FilterQuality.medium,
+              )
+            else
+              Positioned(
+                left: fit.ox,
+                top: fit.oy,
+                width: Strip.imgW * fit.scale,
+                height: Strip.imgH * fit.scale,
+                child: Image.asset(
+                  plate,
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.medium,
+                ),
+              ),
+            if (phase != Phase.title) ..._crowd(size, fit, far),
+            ...dust.map((d) => _dust(fit, d)),
+            ...floaters.map((f) => _floater(size, fit, f)),
           ],
         ),
       ),
     );
   }
 
-  List<Widget> _crowd(Size size, bool far) {
+  List<Widget> _crowd(Size size, SceneFit fit, bool far) {
     final layers = <({double y, Widget child})>[
       for (final c in cars)
-        if (c.t > -0.02) (y: c.y, child: _car(size, c, far)),
+        if (c.depth > -0.04 && c.depth < 1.06) (y: c.y, child: _car(fit, c, far)),
       for (final a in actors)
-        if (!a.down) (y: a.y, child: _sprite(size, a, far)),
+        if (!a.down) (y: a.y, child: _sprite(size, fit, a, far)),
     ]..sort((a, b) => a.y.compareTo(b.y));
     return [for (final layer in layers) layer.child];
   }
 
-  Widget _car(Size size, Car c, bool far) {
-    final h = size.height * 0.13 * c.scale * (far ? 0.94 : 1);
+  Widget _car(SceneFit fit, Car c, bool far) {
+    final h = fit.px(Strip.heightPx(c.footY, c.heightM)) * (far ? 0.96 : 1);
     final w = h * c.aspect;
+    final foot = fit.map(c.footX, c.footY);
     Widget img = Image.asset(
       c.asset,
       width: w,
@@ -825,31 +1026,35 @@ class _GameRootState extends State<GameRoot>
       fit: BoxFit.contain,
       filterQuality: FilterQuality.medium,
     );
+    if (c.lane > 0) {
+      img = Transform.flip(flipX: true, child: img);
+    }
     if (far) {
       img = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
-          0.55, 0.35, 0.10, 0, 8,
-          0.25, 0.55, 0.15, 0, 6,
-          0.20, 0.30, 0.40, 0, 4,
+          0.92, 0.06, 0.02, 0, 0,
+          0.04, 0.92, 0.04, 0, 0,
+          0.03, 0.05, 0.90, 0, 0,
           0, 0, 0, 1, 0,
         ]),
         child: img,
       );
     }
     return Positioned(
-      left: c.x * size.width - w / 2,
-      top: c.y * size.height - h,
+      left: foot.dx - w / 2,
+      top: foot.dy - h,
       width: w,
       height: h,
       child: img,
     );
   }
 
-  Widget _sprite(Size size, Actor a, bool far) {
-    final bob = math.sin(a.phase) * size.height * 0.006;
-    final sway = math.sin(a.phase * 0.6) * size.width * 0.004;
-    final h = size.height * 0.22 * a.scale * (far ? 0.92 : 1);
-    final w = h * (a.wide / 0.16);
+  Widget _sprite(Size size, SceneFit fit, Actor a, bool far) {
+    final bob = math.sin(a.phase) * fit.px(3.2);
+    final sway = math.sin(a.phase * 0.6) * fit.px(1.6);
+    final h = fit.px(Strip.heightPx(a.footY, a.heightM * 1.08)) * (far ? 0.96 : 1);
+    final w = h * a.aspect;
+    final foot = fit.map(a.footX, a.footY);
     Widget img = Image.asset(
       a.asset,
       height: h,
@@ -859,17 +1064,17 @@ class _GameRootState extends State<GameRoot>
     if (far) {
       img = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
-          0.55, 0.35, 0.10, 0, 8,
-          0.25, 0.55, 0.15, 0, 6,
-          0.20, 0.30, 0.40, 0, 4,
+          0.92, 0.06, 0.02, 0, 0,
+          0.04, 0.92, 0.04, 0, 0,
+          0.03, 0.05, 0.90, 0, 0,
           0, 0, 0, 1, 0,
         ]),
         child: img,
       );
     }
     return Positioned(
-      left: a.x * size.width - w / 2 + sway,
-      top: a.y * size.height - h + bob,
+      left: foot.dx - w / 2 + sway,
+      top: foot.dy - h + bob,
       width: w,
       height: h,
       child: Stack(
@@ -906,22 +1111,26 @@ class _GameRootState extends State<GameRoot>
     );
   }
 
-  Widget _dust(Size size, Dust d) {
+  Widget _dust(SceneFit fit, Dust d) {
     final t = d.t;
+    final foot = fit.map(d.x, d.y);
+    final w = fit.px(90);
+    final h = fit.px(70);
     return Positioned(
-      left: d.x * size.width - size.width * 0.12,
-      top: d.y * size.height - size.height * 0.22 - t * size.height * 0.04,
-      width: size.width * 0.24,
-      height: size.height * 0.18,
+      left: foot.dx - w / 2,
+      top: foot.dy - h - t * fit.px(18),
+      width: w,
+      height: h,
       child: CustomPaint(painter: DustPainter(t)),
     );
   }
 
-  Widget _floater(Size size, Floater f) {
+  Widget _floater(Size size, SceneFit fit, Floater f) {
+    final p = fit.map(f.x, f.y - f.t * 36);
     return Positioned(
-      left: size.width * 0.1,
-      right: size.width * 0.1,
-      top: (f.y - f.t * 0.06) * size.height,
+      left: size.width * 0.08,
+      right: size.width * 0.08,
+      top: p.dy,
       child: Text(
         f.text,
         textAlign: TextAlign.center,
